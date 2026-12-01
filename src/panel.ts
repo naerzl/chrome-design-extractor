@@ -1,55 +1,107 @@
 import './panel.css';
-import { analyzeSnapshot, normalizeDesignColor, type DesignAnalysis } from './analyze.ts';
+import { analyzeSnapshot, normalizeDesignColor, type DesignAnalysis, type LayoutEntry, type TypographyEntry } from './analyze.ts';
 import { exportCapture, exportDesign } from './export.ts';
 import { labels as t, language } from './labels.ts';
-import type { CaptureReply, CaptureRequest, CaptureSnapshot } from './schema.ts';
+import type { CaptureReply, CaptureRequest, CaptureSnapshot, MotionSample } from './schema.ts';
+
+function svgIcon(body: string, size = 14): string {
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+const icons = {
+  shield: svgIcon('<path d="M8 2.2 12.8 4v3.4c0 3-2 5.2-4.8 6.4C5.2 12.6 3.2 10.4 3.2 7.4V4L8 2.2Z"/><path d="m6.1 8 1.3 1.3 2.6-2.7"/>', 12),
+  scan: svgIcon('<path d="M5.5 2.5H4A1.5 1.5 0 0 0 2.5 4v1.5M10.5 2.5H12A1.5 1.5 0 0 1 13.5 4v1.5M13.5 10.5V12a1.5 1.5 0 0 1-1.5 1.5h-1.5M5.5 13.5H4A1.5 1.5 0 0 1 2.5 12v-1.5"/><circle cx="8" cy="8" r="2.2"/>', 15),
+  refresh: svgIcon('<path d="M13 4.5A5.5 5.5 0 1 0 13.4 9"/><path d="M13 2.2v2.6h-2.6"/>', 14),
+  viewport: svgIcon('<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M9.5 3v10"/>', 14),
+  record: svgIcon('<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/>', 14),
+  stop: svgIcon('<rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.5" fill="currentColor" stroke="none"/>', 14),
+  chevron: svgIcon('<path d="m6 4.5 3.5 3.5L6 11.5"/>', 13),
+  chevronDown: svgIcon('<path d="m4.5 6.2 3.5 3.6 3.5-3.6"/>', 12),
+  file: svgIcon('<path d="M4 2.5h5.2L12.5 5.8v7.7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><path d="M9 2.5V6h3.5"/>', 14),
+  overview: svgIcon('<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="2.2" width="4.8" height="4.8" rx="1.2"/><rect x="2.2" y="9" width="4.8" height="4.8" rx="1.2"/><rect x="9" y="9" width="4.8" height="4.8" rx="1.2"/>', 13),
+  markdown: svgIcon('<path d="m5.5 5.2-2.8 2.8 2.8 2.8M10.5 5.2 13.3 8l-2.8 2.8M8.8 3.5l-1.6 9"/>', 13),
+  palette: svgIcon('<circle cx="8" cy="8" r="5.6"/><circle cx="6.2" cy="6.4" r=".8" fill="currentColor" stroke="none"/><circle cx="9.8" cy="6.4" r=".8" fill="currentColor" stroke="none"/><circle cx="5.8" cy="9.6" r=".8" fill="currentColor" stroke="none"/><circle cx="9.6" cy="9.8" r="1.1" fill="currentColor" stroke="none"/>', 14),
+  typography: svgIcon('<path d="M3 4.2V3h10v1.2M8 3v10M5.8 13h4.4"/>', 14),
+  layout: svgIcon('<rect x="2.2" y="2.5" width="11.6" height="11" rx="1.6"/><path d="M2.2 6.2h11.6M6.8 6.2v7.3"/>', 14),
+  motion: svgIcon('<path d="M2.5 11.2c1.8-5.5 3.6-7.7 5.5-7.7s3.2 4.8 5.5 2.5"/><circle cx="13.2" cy="6" r="1.2" fill="currentColor" stroke="none"/>', 14),
+  reset: svgIcon('<path d="M3.2 6.5A5 5 0 1 1 4 11.2"/><path d="M3.2 3.4v3.2h3.2"/>', 12),
+  download: svgIcon('<path d="M8 2.5v7.8M5 7.5 8 10.5l3-3"/><path d="M2.8 12.2v.6A1.2 1.2 0 0 0 4 14h8a1.2 1.2 0 0 0 1.2-1.2v-.6"/>', 14),
+  copy: svgIcon('<rect x="5.5" y="5.5" width="7.8" height="7.8" rx="1.4"/><path d="M3.8 10.5h-.6A1.2 1.2 0 0 1 2 9.3V3.2A1.2 1.2 0 0 1 3.2 2h6.1a1.2 1.2 0 0 1 1.2 1.2v.6"/>', 14),
+  json: svgIcon('<path d="M5.8 3c-1.1 0-1.6.6-1.6 1.6v1.8c0 .9-.4 1.6-1.4 1.6 1 0 1.4.7 1.4 1.6v1.8c0 1 .5 1.6 1.6 1.6M10.2 3c1.1 0 1.6.6 1.6 1.6v1.8c0 .9.4 1.6 1.4 1.6-1 0-1.4.7-1.4 1.6v1.8c0 1-.5 1.6-1.6 1.6"/>', 14),
+};
 
 document.documentElement.lang = language;
 const app = document.querySelector<HTMLDivElement>('#app')!;
-// Only our bundled labels are interpolated into this template. Capture data enters via textContent.
+// Only our bundled labels and static SVG icons are interpolated into this template. Capture data enters via textContent.
 app.innerHTML = `
 <div class="shell">
   <header class="topbar">
-    <div class="brand"><img src="./icons/32.png" alt="">${t.product}</div>
-    <span class="local">${t.local}</span>
+    <div class="brand">
+      <img class="brand-mark" src="./icons/128.png" width="22" height="22" alt="">
+      <span class="brand-name">${t.product}</span>
+    </div>
+    <span class="local">${icons.shield}<span>${t.local}</span></span>
   </header>
   <main>
-    <section class="capture-card" id="capture-card" aria-labelledby="capture-title">
+    <section class="capture-card" id="capture-card" data-state="empty" data-recording="false" aria-labelledby="capture-title">
+      <div class="hero-emblem" id="hero-emblem" aria-hidden="true">
+        <img src="./icons/128.png" width="44" height="44" alt="">
+      </div>
       <div class="capture-heading">
-        <h1 id="capture-title">${t.emptyTitle}</h1>
+        <div class="title-row">
+          <span class="status-dot" aria-hidden="true"></span>
+          <h1 id="capture-title">${t.emptyTitle}</h1>
+        </div>
         <span id="recording-timer" class="recording-timer" role="timer" hidden></span>
       </div>
-      <p id="capture-description">${t.emptyBody}</p>
+      <p id="capture-description" class="capture-description">${t.emptyBody}</p>
+      <ul class="empty-pillars" id="empty-pillars" aria-hidden="true">
+        <li>${icons.palette}<span>${t.palette}</span></li>
+        <li>${icons.typography}<span>${t.typography}</span></li>
+        <li>${icons.layout}<span>${t.layout}</span></li>
+        <li>${icons.motion}<span>${t.motion}</span></li>
+      </ul>
       <details class="context" id="context" hidden>
-        <summary id="context-heading">${t.showContext}</summary>
+        <summary class="context-summary">
+          <span class="summary-chevron" aria-hidden="true">${icons.chevron}</span>
+          <span id="context-heading">${t.showContext}</span>
+        </summary>
         <ul id="context-details"></ul>
       </details>
       <div class="capture-actions">
-        <button type="button" class="capture" id="capture">${t.capture}</button>
-        <button type="button" class="capture-secondary" id="compare" hidden>${t.compare}</button>
-        <button type="button" class="capture-secondary" id="record" hidden>${t.record}</button>
+        <button type="button" class="capture" id="capture"><span class="btn-icon" id="capture-icon">${icons.scan}</span><span class="btn-label" id="capture-label">${t.capture}</span></button>
+        <button type="button" class="capture-secondary" id="compare" hidden><span class="btn-icon">${icons.viewport}</span><span class="btn-label">${t.compare}</span></button>
+        <button type="button" class="capture-secondary" id="record" hidden><span class="btn-icon" id="record-icon">${icons.record}</span><span class="btn-label" id="record-label">${t.record}</span></button>
       </div>
     </section>
     <section id="results" class="results" hidden>
-      <label class="document-name" for="document-name">${t.sourceLabel}
-        <input id="document-name" maxlength="100" placeholder="${t.sourcePlaceholder}" autocomplete="off">
-      </label>
-      <div class="view-toggle" id="view-tabs" role="tablist" aria-label="${t.resultViews}">
-        <button type="button" id="summary-tab" role="tab" aria-controls="summary-view" aria-selected="true">${t.summary}</button>
-        <button type="button" id="markdown-tab" role="tab" aria-controls="markdown-view" aria-selected="false" tabindex="-1">${t.document}</button>
+      <div class="results-controls">
+        <label class="document-name" for="document-name">
+          <span class="field-label">${t.sourceLabel}</span>
+          <span class="input-wrap">
+            <span class="input-icon" aria-hidden="true">${icons.file}</span>
+            <input id="document-name" maxlength="100" placeholder="${t.sourcePlaceholder}" autocomplete="off">
+          </span>
+        </label>
+        <div class="view-toggle" id="view-tabs" role="tablist" aria-label="${t.resultViews}">
+          <button type="button" id="summary-tab" role="tab" aria-controls="summary-view" aria-selected="true">${icons.overview}<span>${t.summary}</span></button>
+          <button type="button" id="markdown-tab" role="tab" aria-controls="markdown-view" aria-selected="false" tabindex="-1">${icons.markdown}<span>${t.document}</span></button>
+        </div>
       </div>
-      <div id="summary-view" role="tabpanel" aria-labelledby="summary-tab" tabindex="0"></div>
+      <div id="summary-view" class="summary-view" role="tabpanel" aria-labelledby="summary-tab" tabindex="0"></div>
       <div id="markdown-view" class="preview" role="tabpanel" aria-labelledby="markdown-tab" hidden>
-        <textarea id="preview" aria-label="${t.previewLabel}" readonly wrap="soft" spellcheck="false"></textarea>
+        <div class="code-frame">
+          <textarea id="preview" aria-label="${t.previewLabel}" readonly wrap="soft" spellcheck="false"></textarea>
+        </div>
       </div>
     </section>
   </main>
   <footer class="action-dock">
     <p class="status" id="status" role="status"></p>
     <div class="export-actions" id="export-actions" hidden>
-      <button type="button" class="primary" id="download">${t.save}</button>
-      <button type="button" id="copy">${t.copy}</button>
-      <button type="button" id="json" title="${t.aboutData}" aria-label="${t.aboutData}">${t.data}</button>
+      <button type="button" class="primary" id="download">${icons.download}<span>${t.save}</span></button>
+      <button type="button" id="copy">${icons.copy}<span>${t.copy}</span></button>
+      <button type="button" id="json" title="${t.aboutData}" aria-label="${t.aboutData}">${icons.json}<span>${t.data}</span></button>
     </div>
   </footer>
 </div>`;
@@ -59,14 +111,32 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const ui = {
-  captureCard: element('capture-card'), title: element('capture-title'), description: element('capture-description'),
-  capture: element<HTMLButtonElement>('capture'), compare: element<HTMLButtonElement>('compare'),
-  record: element<HTMLButtonElement>('record'), timer: element('recording-timer'), status: element('status'),
-  context: element<HTMLDetailsElement>('context'), contextHeading: element('context-heading'),
-  contextDetails: element('context-details'), results: element('results'),
-  name: element<HTMLInputElement>('document-name'), viewTabs: element('view-tabs'), summaryToggle: element<HTMLButtonElement>('summary-tab'),
-  markdownToggle: element<HTMLButtonElement>('markdown-tab'), summary: element('summary-view'), markdown: element('markdown-view'),
-  preview: element<HTMLTextAreaElement>('preview'), actions: element('export-actions'),
+  captureCard: element('capture-card'),
+  heroEmblem: element('hero-emblem'),
+  emptyPillars: element('empty-pillars'),
+  title: element('capture-title'),
+  description: element('capture-description'),
+  capture: element<HTMLButtonElement>('capture'),
+  captureIcon: element('capture-icon'),
+  captureLabel: element('capture-label'),
+  compare: element<HTMLButtonElement>('compare'),
+  record: element<HTMLButtonElement>('record'),
+  recordIcon: element('record-icon'),
+  recordLabel: element('record-label'),
+  timer: element('recording-timer'),
+  status: element('status'),
+  context: element<HTMLDetailsElement>('context'),
+  contextHeading: element('context-heading'),
+  contextDetails: element('context-details'),
+  results: element('results'),
+  name: element<HTMLInputElement>('document-name'),
+  viewTabs: element('view-tabs'),
+  summaryToggle: element<HTMLButtonElement>('summary-tab'),
+  markdownToggle: element<HTMLButtonElement>('markdown-tab'),
+  summary: element('summary-view'),
+  markdown: element('markdown-view'),
+  preview: element<HTMLTextAreaElement>('preview'),
+  actions: element('export-actions'),
 };
 
 interface CapturedView {
@@ -132,31 +202,33 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, content?: string, c
   return node;
 }
 
-function presentList(title: string, empty: string, rows: [string, string][]) {
-  const section = make('section');
-  section.append(make('h2', title));
-  if (rows.length === 0) {
-    section.append(make('p', empty, 'hint'));
-    return section;
+function makeSectionHeader(iconMarkup: string, title: string, count?: number, trailing?: HTMLElement) {
+  const heading = make('div', undefined, 'section-heading');
+  const left = make('div', undefined, 'section-title');
+  const iconWrap = make('span', undefined, 'section-icon');
+  iconWrap.innerHTML = iconMarkup;
+  left.append(iconWrap, make('h2', title));
+  if (count !== undefined && count > 0) {
+    left.append(make('span', String(count), 'section-count'));
   }
-  const list = make('ul', undefined, 'list');
-  for (const [label, details] of rows) {
-    const item = make('li');
-    item.append(make('strong', label), make('span', details));
-    list.append(item);
-  }
-  section.append(list);
-  return section;
+  heading.append(left);
+  if (trailing) heading.append(trailing);
+  return heading;
+}
+
+function fontFamilyCategory(family: string): 'mono' | 'serif' | 'sans' {
+  const lower = family.toLowerCase();
+  if (/mono|consolas|courier|menlo|fira code|jetbrains/.test(lower)) return 'mono';
+  if (/\bserif\b|georgia|times|garamond|palatino|songti|mincho/.test(lower) && !/sans-serif/.test(lower)) return 'serif';
+  return 'sans';
 }
 
 function presentPalette(view: CapturedView) {
-  const section = make('section');
-  const heading = make('div', undefined, 'section-heading');
-  heading.append(make('h2', t.palette));
-  section.append(heading);
+  const section = make('section', undefined, 'panel-section');
+  section.dataset.section = 'palette';
   const palette = view.analysis.palette;
   if (palette.length === 0) {
-    section.append(make('p', t.noPalette, 'hint'));
+    section.append(makeSectionHeader(icons.palette, t.palette), make('p', t.noPalette, 'hint'));
     return section;
   }
   const colors = new Set(palette.map(({ value }) => value));
@@ -167,15 +239,28 @@ function presentPalette(view: CapturedView) {
       if (color && colors.size < 30) colors.add(color);
     }
   }
-  const reset = make('button', t.resetColors, 'reset-colors');
+  const reset = make('button', undefined, 'reset-colors');
   reset.type = 'button';
   reset.id = 'reset-colors';
-  heading.append(reset);
-  const swatches = make('div', undefined, 'palette');
+  const resetIcon = make('span', undefined, 'btn-icon');
+  resetIcon.innerHTML = icons.reset;
+  reset.append(resetIcon, make('span', t.resetColors));
+
+  section.append(makeSectionHeader(icons.palette, t.palette, palette.length, reset));
+
+  const card = make('div', undefined, 'palette');
+  const strip = make('div', undefined, 'palette-strip');
+  strip.setAttribute('aria-hidden', 'true');
+  card.append(strip);
+
   const updateSwatches: Array<() => void> = [];
   const ordered = palette.filter(({ role }) => role === 'primary').concat(palette.filter(({ role }) => role !== 'primary'));
   for (const entry of ordered) {
     const colorRole = roleLabel(entry.role);
+    const segment = make('span', undefined, 'palette-segment');
+    if (entry.role === 'primary') segment.dataset.primary = 'true';
+    strip.append(segment);
+
     const label = make('label', undefined, 'swatch-item');
     label.dataset.colorRole = entry.role;
     const swatch = make('span', undefined, 'swatch');
@@ -183,6 +268,8 @@ function presentPalette(view: CapturedView) {
     const basis = make('span', undefined, 'swatch-basis');
     basis.title = entry.basis;
     details.append(make('span', colorRole, 'swatch-role'), basis);
+
+    const selectWrap = make('span', undefined, 'select-wrap');
     const select = make('select');
     select.setAttribute('aria-label', t.swatchRole(colorRole));
     const current = overrides[entry.role] ?? entry.value;
@@ -191,12 +278,19 @@ function presentPalette(view: CapturedView) {
       option.value = value;
       select.append(option);
     }
+    const chevron = make('span', undefined, 'select-chevron');
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = icons.chevronDown;
+    selectWrap.append(select, chevron);
+
     const update = () => {
       const color = overrides[entry.role] ?? entry.value;
       const edited = color !== entry.value;
       select.value = color;
       swatch.style.backgroundColor = color;
+      segment.style.backgroundColor = color;
       label.dataset.edited = String(edited);
+      basis.dataset.source = edited ? 'edited' : entry.evidence;
       basis.textContent = edited ? t.editedColor : entry.evidence === 'declared' ? t.cssColor : t.sampledColor;
     };
     update();
@@ -207,22 +301,130 @@ function presentPalette(view: CapturedView) {
       if (color === entry.value) delete overrides[entry.role];
       else overrides[entry.role] = color;
       update();
-      reset.hidden = !swatches.querySelector('[data-edited="true"]');
+      reset.hidden = !card.querySelector('[data-edited="true"]');
       ui.preview.value = markdown();
     });
-    label.append(swatch, details, select);
-    swatches.append(label);
+    label.append(swatch, details, selectWrap);
+    card.append(label);
   }
-  reset.hidden = !swatches.querySelector('[data-edited="true"]');
+  reset.hidden = !card.querySelector('[data-edited="true"]');
   reset.addEventListener('click', () => {
-    const editedControl = swatches.querySelector<HTMLSelectElement>('[data-edited="true"] select');
+    const editedControl = card.querySelector<HTMLSelectElement>('[data-edited="true"] select');
     overrides = {};
     updateSwatches.forEach((update) => update());
     reset.hidden = true;
     ui.preview.value = markdown();
     editedControl?.focus();
   });
-  section.append(swatches);
+  section.append(card);
+  return section;
+}
+
+function presentTypography(entries: TypographyEntry[]) {
+  const items = entries.slice(0, 5);
+  const section = make('section', undefined, 'panel-section');
+  section.dataset.section = 'typography';
+  section.append(makeSectionHeader(icons.typography, t.typography, items.length));
+  if (items.length === 0) {
+    section.append(make('p', t.noType, 'hint'));
+    return section;
+  }
+  const list = make('ul', undefined, 'token-list type-list');
+  for (const item of items) {
+    const row = make('li', undefined, 'token-row type-row');
+    const specimen = make('span', 'Aa', 'type-specimen');
+    specimen.dataset.family = fontFamilyCategory(item.fontFamily);
+    if (item.fontWeight !== null) specimen.style.fontWeight = String(item.fontWeight);
+    specimen.setAttribute('aria-hidden', 'true');
+
+    const main = make('div', undefined, 'token-main');
+    main.append(
+      make('strong', roleLabel(item.role), 'token-role'),
+      make('span', item.fontFamily, 'token-sub'),
+    );
+
+    const metrics = make('div', undefined, 'token-metrics');
+    metrics.append(make('span', item.fontSize, 'metric-primary'));
+    const extra = item.fontWeight !== null && item.lineHeight
+      ? `${item.fontWeight} / ${item.lineHeight}`
+      : item.fontWeight !== null
+        ? `w${item.fontWeight}`
+        : item.lineHeight
+          ? `lh ${item.lineHeight}`
+          : '';
+    if (extra) metrics.append(make('span', extra, 'metric-sub'));
+
+    row.append(specimen, main, metrics);
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
+
+function presentLayout(entries: LayoutEntry[]) {
+  const items = entries.slice(0, 5);
+  const section = make('section', undefined, 'panel-section');
+  section.dataset.section = 'layout';
+  section.append(makeSectionHeader(icons.layout, t.layout, items.length));
+  if (items.length === 0) {
+    section.append(make('p', t.noLayout, 'hint'));
+    return section;
+  }
+  const list = make('ul', undefined, 'token-list layout-list');
+  for (const item of items) {
+    const row = make('li', undefined, 'token-row layout-row');
+    row.append(make('strong', roleLabel(item.role), 'token-role'));
+    const tags = make('div', undefined, 'pill-group');
+    if (item.display) tags.append(make('span', item.display, 'pill pill-code'));
+    tags.append(make('span', `${Math.round(item.width)}px`, 'pill'));
+    if (item.columns !== null) tags.append(make('span', t.layoutColumns(item.columns), 'pill pill-accent'));
+    row.append(tags);
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
+
+function presentMotion(allViews: CapturedView[]) {
+  const allMotion: Array<{ item: MotionSample; view: CapturedView }> = allViews.flatMap((view) =>
+    view.analysis.motion.map((item) => ({ item, view })),
+  );
+  allMotion.sort((left, right) => Number(right.item.evidence === 'observed') - Number(left.item.evidence === 'observed'));
+  const shown = allMotion.slice(0, 6);
+
+  const section = make('section', undefined, 'panel-section');
+  section.dataset.section = 'motion';
+  section.append(makeSectionHeader(icons.motion, t.motion, allMotion.length));
+  if (shown.length === 0) {
+    section.append(make('p', t.noMotion, 'hint'));
+    return section;
+  }
+  const list = make('ul', undefined, 'token-list motion-list');
+  for (const { item, view } of shown) {
+    const row = make('li', undefined, 'token-row motion-row');
+    const top = make('div', undefined, 'motion-top');
+    const left = make('div', undefined, 'motion-title');
+    left.append(make('strong', roleLabel(item.role), 'token-role'));
+    const badge = make('span', item.evidence === 'observed' ? t.observed : t.declared, 'evidence-badge');
+    badge.dataset.evidence = item.evidence;
+    left.append(badge);
+    top.append(left);
+    if (item.durationMs !== null) {
+      top.append(make('span', `${Math.round(item.durationMs)}ms`, 'metric-primary'));
+    }
+    row.append(top);
+
+    const details = [
+      item.properties.join(', '),
+      allViews.length > 1 ? viewDimensions(view) : '',
+    ].filter(Boolean).join(' · ');
+    if (details) row.append(make('span', details, 'token-sub motion-props'));
+    list.append(row);
+  }
+  section.append(list);
+  if (allMotion.length > shown.length) {
+    section.append(make('p', t.extraCount(allMotion.length - shown.length), 'hint hint-trailing'));
+  }
   return section;
 }
 
@@ -236,30 +438,11 @@ function renderResults() {
     return;
   }
   const analysis = primary.analysis;
-  const typography: [string, string][] = analysis.typography.slice(0, 4).map((item) => [
-    roleLabel(item.role), `${item.fontSize} · ${item.fontFamily}`,
-  ]);
-  const layout: [string, string][] = analysis.layout.slice(0, 5).map((item) => [
-    roleLabel(item.role),
-    [
-      item.display, `${Math.round(item.width)}px`, item.columns === null ? '' : t.layoutColumns(item.columns),
-    ].filter(Boolean).join(' · '),
-  ]);
-  const allMotion = views.flatMap((view) => view.analysis.motion.map((item) => ({ item, view })));
-  allMotion.sort((left, right) => Number(right.item.evidence === 'observed') - Number(left.item.evidence === 'observed'));
-  const motion: [string, string][] = allMotion.slice(0, 6).map(({ item, view }) => [
-    roleLabel(item.role),
-    [item.evidence === 'observed' ? t.observed : t.declared, item.durationMs === null ? '' : `${item.durationMs}ms`, item.properties.join(', '), views.length > 1 ? viewDimensions(view) : ''].filter(Boolean).join(' · '),
-  ]);
-  const motionSection = presentList(t.motion, t.noMotion, motion);
-  if (allMotion.length > motion.length) {
-    motionSection.append(make('p', t.extraCount(allMotion.length - motion.length), 'hint'));
-  }
   ui.summary.replaceChildren(
     presentPalette(primary),
-    presentList(t.typography, t.noType, typography),
-    presentList(t.layout, t.noLayout, layout),
-    motionSection,
+    presentTypography(analysis.typography),
+    presentLayout(analysis.layout),
+    presentMotion(views),
   );
   setMode(mode);
 }
@@ -277,23 +460,29 @@ function setMode(next: typeof mode) {
 
 function renderControls() {
   const primary = views[0];
+  const isRecording = Boolean(recording);
+  ui.captureCard.dataset.state = isRecording ? 'recording' : primary ? 'ready' : 'empty';
+  ui.captureCard.dataset.recording = String(isRecording);
+  ui.heroEmblem.hidden = Boolean(primary);
+  ui.emptyPillars.hidden = Boolean(primary);
   ui.context.hidden = !primary;
-  ui.capture.hidden = Boolean(recording);
-  ui.compare.hidden = !primary || Boolean(recording);
+  ui.capture.hidden = isRecording;
+  ui.compare.hidden = !primary || isRecording;
   ui.record.hidden = !primary;
   ui.capture.disabled = busy;
-  ui.capture.textContent = primary ? t.recapture : t.capture;
+  ui.captureLabel.textContent = primary ? t.recapture : t.capture;
+  ui.captureIcon.innerHTML = primary ? icons.refresh : icons.scan;
   ui.compare.disabled = busy;
   ui.record.disabled = busy || Boolean(recording?.finishing);
-  ui.captureCard.dataset.recording = String(Boolean(recording));
-  ui.record.classList.toggle('stop', Boolean(recording));
-  ui.record.textContent = recording?.finishing ? t.finishing : recording ? t.stop : t.record;
-  ui.title.textContent = recording ? t.recordingTitle : primary ? t.readyTitle : t.emptyTitle;
+  ui.record.classList.toggle('stop', isRecording);
+  ui.recordLabel.textContent = recording?.finishing ? t.finishing : isRecording ? t.stop : t.record;
+  ui.recordIcon.innerHTML = isRecording ? icons.stop : icons.record;
+  ui.title.textContent = isRecording ? t.recordingTitle : primary ? t.readyTitle : t.emptyTitle;
   ui.description.hidden = Boolean(primary);
   ui.timer.hidden = !recording || recording.finishing;
   updateTimer();
   if (!primary) return;
-  ui.contextHeading.textContent = `${viewDimensions(primary)} • ${t.showContext}`;
+  ui.contextHeading.textContent = `${viewDimensions(primary)} · ${t.showContext}`;
   const coverage = primary.snapshot.coverage;
   const context = primary.snapshot.context;
   const details = [t.elementCount(coverage.sampled), context.preferredTheme === 'dark' ? t.dark : t.light];
